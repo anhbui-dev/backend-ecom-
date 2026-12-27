@@ -561,6 +561,67 @@ describe('AuthService', () => {
     );
   });
 
+  it('wires non-default access and refresh TTL settings into tokens and refresh rows', async () => {
+    const originalAccessTtl = process.env.JWT_ACCESS_TTL_SECONDS;
+    const originalRefreshDays = process.env.REFRESH_TOKEN_TTL_DAYS;
+    process.env.JWT_ACCESS_TTL_SECONDS = '120';
+    process.env.REFRESH_TOKEN_TTL_DAYS = '3';
+    let customModule: TestingModule | undefined;
+    try {
+      customModule = await Test.createTestingModule({
+        imports: [
+          ConfigModule.forRoot({
+            isGlobal: true,
+            ignoreEnvFile: true,
+            validate: validateEnv,
+          }),
+          TypeOrmModule.forRoot({
+            ...buildDataSourceOptions({
+              databasePath: ':memory:',
+              migrationsRun: true,
+            }),
+          }),
+          AuthModule,
+        ],
+      }).compile();
+      await customModule.init();
+
+      const customService = customModule.get(AuthService);
+      const customJwt = customModule.get(JwtService, { strict: false });
+      const customTokens = customModule.get<Repository<RefreshToken>>(
+        getRepositoryToken(RefreshToken),
+      );
+      const before = Date.now();
+      const res = await customService.register({
+        email: 'custom-ttl@example.com',
+        password: 'password123',
+      });
+      const after = Date.now();
+
+      expect(res.expiresIn).toBe(120);
+      const payload = await customJwt.verifyAsync<VerifiedAccessPayload>(
+        res.accessToken,
+      );
+      expect(payload.exp - payload.iat).toBe(120);
+      const row = await customTokens.findOneOrFail({
+        where: { tokenHash: sha256(res.refreshToken) },
+      });
+      const threeDaysMs = 3 * 86_400_000;
+      expect(row.expiresAt.getTime()).toBeGreaterThanOrEqual(
+        before + threeDaysMs - 1000,
+      );
+      expect(row.expiresAt.getTime()).toBeLessThanOrEqual(
+        after + threeDaysMs + 1000,
+      );
+    } finally {
+      if (customModule) {
+        await customModule.close();
+      }
+      process.env.JWT_ACCESS_TTL_SECONDS = originalAccessTtl;
+      process.env.REFRESH_TOKEN_TTL_DAYS = originalRefreshDays;
+    }
+  });
+
   it('getProfile returns the public user without passwordHash', async () => {
     const reg = await service.register({
       email: 'profile@example.com',

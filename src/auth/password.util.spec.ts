@@ -38,6 +38,32 @@ describe('password util', () => {
     ).resolves.toBe(false);
   });
 
+  it('rejects non-canonical stored hash formats even when the digest matches', async () => {
+    const salt = Buffer.from('aabbccddeeff00112233445566778899', 'hex');
+    const saltHex = salt.toString('hex');
+    const options = { N: 16384, r: 8, p: 1 };
+    const digest = scryptSync('secret-password', salt, 64, options).toString(
+      'hex',
+    );
+    const emptySaltDigest = scryptSync(
+      'secret-password',
+      Buffer.alloc(0),
+      64,
+      options,
+    ).toString('hex');
+    const nonCanonical = [
+      `scrypt$${saltHex}$${digest}$extra`,
+      `scrypt$${saltHex.toUpperCase()}$${digest}`,
+      `scrypt$${'z'.repeat(32)}$${emptySaltDigest}`,
+      `scrypt$${saltHex}$${digest.toUpperCase()}`,
+    ];
+    for (const stored of nonCanonical) {
+      await expect(verifyPassword('secret-password', stored)).resolves.toBe(
+        false,
+      );
+    }
+  });
+
   it('uses a fresh salt for the same password', async () => {
     const first = await hashPassword('same-password');
     const second = await hashPassword('same-password');

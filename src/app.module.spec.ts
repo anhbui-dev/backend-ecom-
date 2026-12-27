@@ -1,4 +1,4 @@
-import { RequestMethod } from '@nestjs/common';
+import { Injectable, Module, RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -9,7 +9,23 @@ import { AuthController } from './auth/auth.controller';
 import { AuthModule } from './auth/auth.module';
 import { AuthService } from './auth/auth.service';
 import { User } from './auth/entities/user.entity';
+import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
+import { RolesGuard } from './auth/guards/roles.guard';
 import { buildDataSourceOptions } from './database/data-source-options';
+
+@Injectable()
+class ExportedGuardsConsumer {
+  constructor(
+    readonly jwtAuthGuard: JwtAuthGuard,
+    readonly rolesGuard: RolesGuard,
+  ) {}
+}
+
+@Module({
+  imports: [AuthModule],
+  providers: [ExportedGuardsConsumer],
+})
+class ExportedGuardsConsumerModule {}
 
 describe('AppModule', () => {
   let moduleRef: TestingModule;
@@ -34,6 +50,22 @@ describe('AppModule', () => {
     await dataSource.runMigrations();
     const users = moduleRef.get<Repository<User>>(getRepositoryToken(User));
     expect(await users.count()).toBe(0);
+  });
+
+  it('exports JwtAuthGuard and RolesGuard from AuthModule', async () => {
+    const exportedModule = await Test.createTestingModule({
+      imports: [AppModule, ExportedGuardsConsumerModule],
+    }).compile();
+    try {
+      await exportedModule.init();
+      const consumer = exportedModule.get(ExportedGuardsConsumer);
+      expect(consumer.jwtAuthGuard).toBeInstanceOf(JwtAuthGuard);
+      expect(consumer.rolesGuard).toBeInstanceOf(RolesGuard);
+      expect(exportedModule.get(JwtAuthGuard)).toBeInstanceOf(JwtAuthGuard);
+      expect(exportedModule.get(RolesGuard)).toBeInstanceOf(RolesGuard);
+    } finally {
+      await exportedModule.close();
+    }
   });
 
   it('never enables synchronize', () => {

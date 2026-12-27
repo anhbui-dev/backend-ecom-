@@ -372,6 +372,69 @@ describe('AdminSeederService', () => {
     }
   });
 
+  it('rethrows a non-unique save error and does not promote an existing user', async () => {
+    const originalEmail = process.env.ADMIN_EMAIL;
+    const originalPassword = process.env.ADMIN_PASSWORD;
+    process.env.ADMIN_EMAIL = 'admin@example.com';
+    process.env.ADMIN_PASSWORD = 'AdminPass123';
+    let moduleRef: TestingModule | undefined;
+    try {
+      moduleRef = await Test.createTestingModule({
+        imports: [
+          ConfigModule.forRoot({
+            isGlobal: true,
+            ignoreEnvFile: true,
+            validate: validateEnv,
+          }),
+          TypeOrmModule.forRoot({
+            ...buildDataSourceOptions({
+              databasePath: dbPath,
+              migrationsRun: true,
+            }),
+          }),
+          AuthModule,
+        ],
+      }).compile();
+
+      const users = moduleRef.get<Repository<User>>(getRepositoryToken(User));
+      const existing = {
+        id: '22222222-2222-4222-8222-222222222222',
+        email: 'admin@example.com',
+        role: UserRole.CUSTOMER,
+      } as unknown as User;
+      const findOneSpy = jest.spyOn(users, 'findOne');
+      (findOneSpy as unknown as jest.Mock)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(existing);
+      const saveError = new QueryFailedError(
+        'INSERT',
+        [],
+        new Error('database is locked'),
+      );
+      const saveSpy = jest.spyOn(users, 'save');
+      (saveSpy as unknown as jest.Mock).mockRejectedValueOnce(saveError);
+      const updateSpy = jest.spyOn(users, 'update');
+      (updateSpy as unknown as jest.Mock).mockResolvedValue({
+        affected: 1,
+        raw: [],
+        generatedMaps: [],
+      });
+      const logSpy = jest.spyOn(Logger.prototype, 'log');
+
+      await expect(moduleRef.init()).rejects.toBe(saveError);
+
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+      expect(updateSpy).not.toHaveBeenCalled();
+      expect(logSpy).not.toHaveBeenCalledWith(
+        'Existing user promoted to admin from env: admin@example.com',
+      );
+    } finally {
+      await closeModule(moduleRef);
+      process.env.ADMIN_EMAIL = originalEmail;
+      process.env.ADMIN_PASSWORD = originalPassword;
+    }
+  });
+
   it('rethrows the unique-constraint error when the reloaded user is still missing', async () => {
     const originalEmail = process.env.ADMIN_EMAIL;
     const originalPassword = process.env.ADMIN_PASSWORD;

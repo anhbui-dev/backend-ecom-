@@ -171,4 +171,17 @@ describe('JwtAuthGuard', () => {
       role: UserRole.CUSTOMER,
     });
   });
+
+  it('accepts a valid access token padded with extra whitespace after the Bearer prefix', async () => {
+    const token = await jwtService.signAsync(VALID_PAYLOAD);
+    for (const header of [`Bearer  ${token}`, `Bearer ${token} `]) {
+      const { context, request } = contextFor(header);
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(request.user).toEqual({
+        id: VALID_PAYLOAD.sub,
+        email: VALID_PAYLOAD.email,
+        role: VALID_PAYLOAD.role,
+      });
+    }
+  });
 });

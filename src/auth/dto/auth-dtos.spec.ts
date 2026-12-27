@@ -83,6 +83,15 @@ describe('auth DTOs', () => {
       ).not.toHaveLength(0);
     });
 
+    it('rejects a password longer than 128 chars', async () => {
+      expect(
+        await errorsFor(LoginDto, {
+          email: 'user@example.com',
+          password: 'a'.repeat(129),
+        }),
+      ).not.toHaveLength(0);
+    });
+
     it('rejects an invalid email', async () => {
       expect(
         await errorsFor(LoginDto, {
